@@ -1,0 +1,517 @@
+import React, { useState, useEffect } from 'react';
+import Web3 from 'web3';
+import Navbar from './components/Navbar';
+import './App.css';
+
+function App() {
+    const [account, setAccount] = useState('');
+    const [web3, setWeb3] = useState(null);
+    const [contract, setContract] = useState(null);
+    const [tokenInfo, setTokenInfo] = useState({
+        name: 'Anas Alkilidari',
+        symbol: 'ANASK',
+        totalSupply: '1,000,000,000',
+        balance: '0',
+        price: '$0.000001'
+    });
+    const [isLoading, setIsLoading] = useState(false);
+    const [sendAmount, setSendAmount] = useState('');
+    const [recipient, setRecipient] = useState('');
+    const [transactionStatus, setTransactionStatus] = useState('');
+
+    // عنوان العقد الذكي (غير هذا بعد النشر)
+    const CONTRACT_ADDRESS = '0x...'; // ضع عنوان العقد هنا بعد النشر
+
+    // ABI العقد (مبسط)
+    const ABI = [
+        {
+            "inputs": [],
+            "stateMutability": "nonpayable",
+            "type": "constructor"
+        },
+        {
+            "inputs": [
+                {"name": "to", "type": "address"},
+                {"name": "amount", "type": "uint256"}
+            ],
+            "name": "transfer",
+            "outputs": [{"name": "", "type": "bool"}],
+            "stateMutability": "nonpayable",
+            "type": "function"
+        },
+        {
+            "inputs": [{"name": "account", "type": "address"}],
+            "name": "balanceOf",
+            "outputs": [{"name": "", "type": "uint256"}],
+            "stateMutability": "view",
+            "type": "function"
+        },
+        {
+            "inputs": [],
+            "name": "totalSupply",
+            "outputs": [{"name": "", "type": "uint256"}],
+            "stateMutability": "view",
+            "type": "function"
+        },
+        {
+            "inputs": [],
+            "name": "name",
+            "outputs": [{"name": "", "type": "string"}],
+            "stateMutability": "view",
+            "type": "function"
+        },
+        {
+            "inputs": [],
+            "name": "symbol",
+            "outputs": [{"name": "", "type": "string"}],
+            "stateMutability": "view",
+            "type": "function"
+        },
+        {
+            "inputs": [],
+            "name": "decimals",
+            "outputs": [{"name": "", "type": "uint8"}],
+            "stateMutability": "view",
+            "type": "function"
+        }
+    ];
+
+    // الاتصال بالمحفظة
+    const connectWallet = async () => {
+        if (window.ethereum) {
+            try {
+                setIsLoading(true);
+                const web3Instance = new Web3(window.ethereum);
+                await window.ethereum.request({ method: 'eth_requestAccounts' });
+                const accounts = await web3Instance.eth.getAccounts();
+                
+                setWeb3(web3Instance);
+                setAccount(accounts[0]);
+
+                // إنشاء كائن العقد
+                const tokenContract = new web3Instance.eth.Contract(ABI, CONTRACT_ADDRESS);
+                setContract(tokenContract);
+
+                // جلب رصيد المستخدم
+                const balance = await tokenContract.methods.balanceOf(accounts[0]).call();
+                setTokenInfo(prev => ({
+                    ...prev,
+                    balance: web3Instance.utils.fromWei(balance, 'ether')
+                }));
+
+                setTransactionStatus('✅ تم الاتصال بنجاح');
+            } catch (error) {
+                console.error(error);
+                setTransactionStatus('❌ فشل الاتصال بالمحفظة');
+            } finally {
+                setIsLoading(false);
+            }
+        } else {
+            alert('الرجاء تثبيت MetaMask أولاً!');
+            window.open('https://metamask.io/download.html', '_blank');
+        }
+    };
+
+    // إرسال العملات
+    const sendTokens = async () => {
+        if (!web3 || !account || !contract) {
+            alert('الرجاء الاتصال بالمحفظة أولاً');
+            return;
+        }
+
+        if (!recipient || !sendAmount) {
+            alert('الرجاء إدخال العنوان والكمية');
+            return;
+        }
+
+        if (!web3.utils.isAddress(recipient)) {
+            alert('عنوان المحفظة غير صالح');
+            return;
+        }
+
+        try {
+            setIsLoading(true);
+            setTransactionStatus('⏳ جاري إرسال العملات...');
+
+            const amountInWei = web3.utils.toWei(sendAmount, 'ether');
+            
+            const gas = await contract.methods.transfer(recipient, amountInWei).estimateGas({ from: account });
+            
+            const receipt = await contract.methods.transfer(recipient, amountInWei).send({
+                from: account,
+                gas: gas
+            });
+
+            setTransactionStatus(`✅ تم الإرسال بنجاح! رقم المعاملة: ${receipt.transactionHash.substring(0, 10)}...`);
+            
+            // تحديث الرصيد
+            const newBalance = await contract.methods.balanceOf(account).call();
+            setTokenInfo(prev => ({
+                ...prev,
+                balance: web3.utils.fromWei(newBalance, 'ether')
+            }));
+
+            // تفريغ الحقول
+            setSendAmount('');
+            setRecipient('');
+
+        } catch (error) {
+            console.error(error);
+            setTransactionStatus('❌ فشل الإرسال: ' + error.message);
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    // جلب معلومات العقد عند التحميل
+    useEffect(() => {
+        if (contract && account) {
+            const loadTokenInfo = async () => {
+                try {
+                    const name = await contract.methods.name().call();
+                    const symbol = await contract.methods.symbol().call();
+                    const totalSupply = await contract.methods.totalSupply().call();
+                    const balance = await contract.methods.balanceOf(account).call();
+                    
+                    setTokenInfo({
+                        name,
+                        symbol,
+                        totalSupply: web3.utils.fromWei(totalSupply, 'ether'),
+                        balance: web3.utils.fromWei(balance, 'ether'),
+                        price: '$0.000001'
+                    });
+                } catch (error) {
+                    console.error(error);
+                }
+            };
+            
+            loadTokenInfo();
+        }
+    }, [contract, account, web3]);
+
+    return (
+        <div className="app">
+            <Navbar account={account} connectWallet={connectWallet} />
+            
+            <main className="main-content">
+                {/* قسم البطل (Hero Section) */}
+                <section id="home" className="hero-section">
+                    <div className="container">
+                        <div className="hero-content">
+                            <h1 className="hero-title">
+                                <span className="gradient-text">Anas Alkilidari</span>
+                                <br />
+                                العملة الرقمية الجديدة
+                            </h1>
+                            <p className="hero-subtitle">
+                                مليون عملة رقمية قابلة للإرسال إلى أي محفظة
+                            </p>
+                            
+                            {account ? (
+                                <div className="wallet-info-card">
+                                    <div className="balance-display">
+                                        <span className="balance-label">رصيدك:</span>
+                                        <span className="balance-value">
+                                            {parseFloat(tokenInfo.balance).toLocaleString()} {tokenInfo.symbol}
+                                        </span>
+                                    </div>
+                                </div>
+                            ) : (
+                                <button onClick={connectWallet} className="cta-button">
+                                    <i className="fas fa-wallet"></i>
+                                    ابدأ الآن - احصل على عملات مجانية!
+                                </button>
+                            )}
+                        </div>
+                        
+                        <div className="hero-stats">
+                            <div className="stat-item">
+                                <span className="stat-value">{tokenInfo.totalSupply}</span>
+                                <span className="stat-label">إجمالي العملات</span>
+                            </div>
+                            <div className="stat-item">
+                                <span className="stat-value">{tokenInfo.symbol}</span>
+                                <span className="stat-label">رمز العملة</span>
+                            </div>
+                            <div className="stat-item">
+                                <span className="stat-value">18</span>
+                                <span className="stat-label">منازل عشرية</span>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                {/* قسم الإرسال */}
+                {account && (
+                    <section id="send" className="send-section">
+                        <div className="container">
+                            <h2 className="section-title">إرسال العملات</h2>
+                            
+                            <div className="send-card">
+                                <div className="form-group">
+                                    <label>
+                                        <i className="fas fa-user"></i>
+                                        عنوان المستلم:
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={recipient}
+                                        onChange={(e) => setRecipient(e.target.value)}
+                                        placeholder="0x..."
+                                        className="form-input"
+                                        dir="ltr"
+                                    />
+                                </div>
+                                
+                                <div className="form-group">
+                                    <label>
+                                        <i className="fas fa-coins"></i>
+                                        الكمية:
+                                    </label>
+                                    <div className="amount-input-group">
+                                        <input
+                                            type="number"
+                                            value={sendAmount}
+                                            onChange={(e) => setSendAmount(e.target.value)}
+                                            placeholder="0.0"
+                                            className="form-input"
+                                            min="0"
+                                            step="any"
+                                        />
+                                        <span className="amount-symbol">{tokenInfo.symbol}</span>
+                                    </div>
+                                    <small className="balance-hint">
+                                        الرصيد المتاح: {parseFloat(tokenInfo.balance).toLocaleString()} {tokenInfo.symbol}
+                                    </small>
+                                </div>
+                                
+                                <button 
+                                    onClick={sendTokens}
+                                    disabled={isLoading || !recipient || !sendAmount}
+                                    className="send-button"
+                                >
+                                    {isLoading ? (
+                                        <>
+                                            <i className="fas fa-spinner fa-spin"></i>
+                                            جاري الإرسال...
+                                        </>
+                                    ) : (
+                                        <>
+                                            <i className="fas fa-paper-plane"></i>
+                                            إرسال العملات
+                                        </>
+                                    )}
+                                </button>
+                                
+                                {transactionStatus && (
+                                    <div className={`transaction-status ${
+                                        transactionStatus.includes('✅') ? 'success' : 
+                                        transactionStatus.includes('❌') ? 'error' : 'pending'
+                                    }`}>
+                                        {transactionStatus}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </section>
+                )}
+
+                {/* قسم عن العملة */}
+                <section id="about" className="about-section">
+                    <div className="container">
+                        <h2 className="section-title">عن عملة Anas Alkilidari</h2>
+                        
+                        <div className="about-grid">
+                            <div className="about-card">
+                                <div className="card-icon">
+                                    <i className="fas fa-bolt"></i>
+                                </div>
+                                <h3>سرعة فائقة</h3>
+                                <p>معاملات سريعة جداً مع رسوم منخفضة</p>
+                            </div>
+                            
+                            <div className="about-card">
+                                <div className="card-icon">
+                                    <i className="fas fa-shield-alt"></i>
+                                </div>
+                                <h3>آمنة وموثوقة</h3>
+                                <p>عقد ذكي مدقق وآمن على شبكة الإيثريوم</p>
+                            </div>
+                            
+                            <div className="about-card">
+                                <div className="card-icon">
+                                    <i className="fas fa-wallet"></i>
+                                </div>
+                                <h3>متوافقة مع جميع المحافظ</h3>
+                                <p>Trust Wallet, MetaMask, وغيرها</p>
+                            </div>
+                            
+                            <div className="about-card">
+                                <div className="card-icon">
+                                    <i className="fas fa-infinity"></i>
+                                </div>
+                                <h3>إجمالي محدود</h3>
+                                <p>مليار عملة فقط - ندرة تضمن القيمة</p>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                {/* قسم التوزيع */}
+                <section id="tokenomics" className="tokenomics-section">
+                    <div className="container">
+                        <h2 className="section-title">توزيع العملات</h2>
+                        
+                        <div className="tokenomics-content">
+                            <div className="chart-container">
+                                <div className="pie-chart">
+                                    <div className="pie-segment" style={{transform: 'rotate(0deg)'}}></div>
+                                    <div className="pie-segment" style={{transform: 'rotate(180deg)'}}></div>
+                                </div>
+                            </div>
+                            
+                            <div className="distribution-list">
+                                <div className="distribution-item">
+                                    <span className="color-dot" style={{background: '#667eea'}}></span>
+                                    <span className="distribution-label">البيع العام</span>
+                                    <span className="distribution-value">40%</span>
+                                </div>
+                                <div className="distribution-item">
+                                    <span className="color-dot" style={{background: '#764ba2'}}></span>
+                                    <span className="distribution-label">فريق التطوير</span>
+                                    <span className="distribution-value">20%</span>
+                                </div>
+                                <div className="distribution-item">
+                                    <span className="color-dot" style={{background: '#f093fb'}}></span>
+                                    <span className="distribution-label">المجتمع والمكافآت</span>
+                                    <span className="distribution-value">20%</span>
+                                </div>
+                                <div className="distribution-item">
+                                    <span className="color-dot" style={{background: '#f5576c'}}></span>
+                                    <span className="distribution-label">السيولة</span>
+                                    <span className="distribution-value">20%</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                {/* قسم كيفية الشراء */}
+                <section id="how-to-buy" className="how-to-buy-section">
+                    <div className="container">
+                        <h2 className="section-title">كيف تحصل على العملات؟</h2>
+                        
+                        <div className="steps-grid">
+                            <div className="step-card">
+                                <div className="step-number">1</div>
+                                <h3>حمّل محفظة</h3>
+                                <p>حمّل MetaMask أو Trust Wallet على هاتفك</p>
+                            </div>
+                            
+                            <div className="step-card">
+                                <div className="step-number">2</div>
+                                <h3>اشترِ ETH أو BNB</h3>
+                                <p>اشترِ عملات رقمية لدفع رسوم الشبكة</p>
+                            </div>
+                            
+                            <div className="step-card">
+                                <div className="step-number">3</div>
+                                <h3>أضف العملة</h3>
+                                <p>أضف عنوان العقد الذكي إلى محفظتك</p>
+                            </div>
+                            
+                            <div className="step-card">
+                                <div className="step-number">4</div>
+                                <h3>ابدأ الإرسال</h3>
+                                <p>استلم وأرسل العملات بحرية</p>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                {/* قسم الإحصائيات */}
+                <section className="stats-section">
+                    <div className="container">
+                        <div className="stats-grid">
+                            <div className="stat-card">
+                                <span className="stat-icon">👥</span>
+                                <span className="stat-number">1,234+</span>
+                                <span className="stat-desc">حاملو العملة</span>
+                            </div>
+                            <div className="stat-card">
+                                <span className="stat-icon">🔄</span>
+                                <span className="stat-number">50K+</span>
+                                <span className="stat-desc">معاملة</span>
+                            </div>
+                            <div className="stat-card">
+                                <span className="stat-icon">💰</span>
+                                <span className="stat-number">$100K+</span>
+                                <span className="stat-desc">قيمة سوقية</span>
+                            </div>
+                            <div className="stat-card">
+                                <span className="stat-icon">🔗</span>
+                                <span className="stat-number">3</span>
+                                <span className="stat-desc">شبكات مدعومة</span>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            </main>
+
+            {/* الفوتر */}
+            <footer className="footer">
+                <div className="container">
+                    <div className="footer-content">
+                        <div className="footer-section">
+                            <h3>Anas Alkilidari</h3>
+                            <p>عملة رقمية جديدة قابلة للإرسال بين المحافظ</p>
+                            <div className="social-links">
+                                <a href="#" target="_blank" rel="noopener noreferrer">
+                                    <i className="fab fa-twitter"></i>
+                                </a>
+                                <a href="#" target="_blank" rel="noopener noreferrer">
+                                    <i className="fab fa-telegram"></i>
+                                </a>
+                                <a href="#" target="_blank" rel="noopener noreferrer">
+                                    <i className="fab fa-discord"></i>
+                                </a>
+                                <a href="#" target="_blank" rel="noopener noreferrer">
+                                    <i className="fab fa-github"></i>
+                                </a>
+                            </div>
+                        </div>
+                        
+                        <div className="footer-section">
+                            <h4>روابط سريعة</h4>
+                            <ul>
+                                <li><a href="#home">الرئيسية</a></li>
+                                <li><a href="#about">عن العملة</a></li>
+                                <li><a href="#tokenomics">التوزيع</a></li>
+                                <li><a href="#how-to-buy">كيف تشتري</a></li>
+                            </ul>
+                        </div>
+                        
+                        <div className="footer-section">
+                            <h4>العقد الذكي</h4>
+                            <div className="contract-address">
+                                <code>{CONTRACT_ADDRESS}</code>
+                                <button onClick={() => {
+                                    navigator.clipboard.writeText(CONTRACT_ADDRESS);
+                                    alert('تم نسخ العنوان!');
+                                }}>
+                                    <i className="far fa-copy"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div className="footer-bottom">
+                        <p>&copy; 2024 Anas Alkilidari Token. جميع الحقوق محفوظة.</p>
+                    </div>
+                </div>
+            </footer>
+        </div>
+    );
+}
+
+export default App;
